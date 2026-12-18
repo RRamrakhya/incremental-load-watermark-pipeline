@@ -1,0 +1,36 @@
+== 1. Initial load (watermark starts at the epoch)
+run 1  initial load                            extracted= 10000 inserted= 10000 updated=    0 unchanged=    0  watermark=2026-01-01T23:59:44
+
+== 2. Next day: 500 updates + 200 new orders
+run 2  incremental                             extracted=  1471 inserted=   200 updated=  500 unchanged=  771  watermark=2026-01-02T23:58:54
+   (extracted > 700 because the lookback window re-reads the last 2 hours of day 1;
+    those rows show up as 'unchanged', which is the price of a safe overlap)
+
+== 3. Idempotency: run again with no new source changes
+run 3  re-run, nothing new                     extracted=    63 inserted=     0 updated=    0 unchanged=   63  watermark=2026-01-02T23:58:54
+
+== 4. Crash before COMMIT: data AND watermark roll back together
+   run failed: simulated crash before commit
+   watermark unchanged: True;  target rows unchanged: True
+run 4  retry after crash                       extracted=   463 inserted=   100 updated=  300 unchanged=   63  watermark=2026-01-03T23:58:45
+
+== 5. Late-arriving rows
+run 5  incremental with 2 late rows            extracted=   286 inserted=    51 updated=  200 unchanged=   35  watermark=2026-01-04T23:58:51
+   late row 30 min behind watermark (inside lookback)  loaded: True
+   late row  6 h  behind watermark (outside lookback)  loaded: False   <- silently missed
+
+== 6. Source hard-deletes 3 rows (an incremental load can never see a delete)
+
+== 7. Reconciliation finds both problems; repair fixes them
+   2026-01-01: source=9034 target=9037 (sum 2292252.47 vs 2292936.31)
+   2026-01-03: source=396 target=395 (sum 101880.29 vs 101658.29)
+   repaired 9430 rows; remaining differences: 0
+   final row counts  source=10349  target=10349
+
+== Run log (etl_runs)
+   (1, 'success', 10000, 10000, 0)
+   (2, 'success', 1471, 200, 500)
+   (3, 'success', 63, 0, 0)
+   (4, 'failed', None, None, None)
+   (5, 'success', 463, 100, 300)
+   (6, 'success', 286, 51, 200)

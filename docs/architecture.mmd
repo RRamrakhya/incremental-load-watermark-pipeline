@@ -1,0 +1,7 @@
+flowchart LR
+  SRC[("Source DB<br/>orders + updated_at")] -->|"1 read watermark W"| META[("etl_watermark<br/>control table")]
+  SRC -->|"2 SELECT updated_at > W - overlap"| PIPE["run_incremental()"]
+  PIPE -->|"3 upsert by key, one transaction"| TGT[("Target table")]
+  PIPE -->|"4 advance W, same transaction"| META
+  TGT --> REC["reconcile()<br/>count + checksum vs source"]
+  SRC --> REC
